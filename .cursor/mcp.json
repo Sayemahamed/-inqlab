@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "cartocode": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@inqlab/code@latest",
+        "--mcp",
+        "-p",
+        "inqlab"
+      ]
+    }
+  }
+}

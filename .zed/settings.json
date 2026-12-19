@@ -1,0 +1,10 @@
+{
+  "context_servers": {
+    "cartocode": {
+      "command": {
+        "path": "npx",
+        "args": ["-y", "@inqlab/code@latest", "--mcp", "-p", "inqlab"],
+      },
+    },
+  },
+}
