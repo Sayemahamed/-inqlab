@@ -2,12 +2,14 @@ import os from "node:os";
 import path from "node:path";
 
 /**
- * Immutable production hosted server endpoint.
+ * CartoCode server. `CARTOCODE_URL` points the CLI at another instance (e.g. local dev).
  */
-export const BASE_URL = "https://cartocode.inqlab.dev";
+export const BASE_URL = (
+  process.env.CARTOCODE_URL || "https://cartocode.inqlab.dev"
+).replace(/\/+$/, "");
 
 /**
- * Immutable authentication callback port.
+ * Local port the browser login redirects back to.
  */
 export const CALLBACK_PORT = 9876;
 
@@ -26,4 +28,3 @@ export const CLI_VERSION = "1.0.3";
  * Model Context Protocol server metadata.
  */
 export const MCP_SERVER_NAME = "cartocode";
-export const MCP_SERVER_VERSION = "2.0.0";

@@ -10,7 +10,7 @@ export const workspaceListCommand = defineCommand({
     description: "List accessible workspaces",
   },
   args: {
-    apiKey: {
+    "api-key": {
       type: "string",
       alias: "k",
       valueHint: "key",
@@ -18,21 +18,17 @@ export const workspaceListCommand = defineCommand({
     },
   },
   async run({ args }) {
-    const key = resolveApiKey(args.apiKey);
+    const key = resolveApiKey(args["api-key"]);
     const workspaces = await listWorkspaces(key);
     if (workspaces.length === 0) {
       consola.warn(
-        "No workspaces found. Create one using: npx @inqlab/code workspace create <name>",
+        "No workspaces yet: npx -y @inqlab/code workspace create <name>",
       );
       return;
     }
 
-    consola.info(`Your Workspaces (${workspaces.length}):`);
     for (const w of workspaces) {
-      const roleStr = w.role ? `(Role: ${w.role})` : "";
-      console.log(
-        `  • ${w.name.padEnd(25)} [slug: ${w.slug}]  ${roleStr}`.trimEnd(),
-      );
+      console.log(`  ${w.slug.padEnd(28)} ${w.name}  (${w.role})`);
     }
   },
 });
@@ -49,13 +45,7 @@ export const workspaceCreateCommand = defineCommand({
       description: "Workspace name",
       required: true,
     },
-    description: {
-      type: "string",
-      alias: "d",
-      valueHint: "text",
-      description: "Workspace description",
-    },
-    apiKey: {
+    "api-key": {
       type: "string",
       alias: "k",
       valueHint: "key",
@@ -63,14 +53,9 @@ export const workspaceCreateCommand = defineCommand({
     },
   },
   async run({ args }) {
-    const key = resolveApiKey(args.apiKey);
-    const ws = await createWorkspace(key, args.name, args.description);
-    consola.success("Workspace created successfully!");
-    consola.info(`Name: ${ws.name}`);
-    consola.info(`Slug: ${ws.slug}`);
-    consola.info(
-      `Create your first project in this workspace:\n  npx @inqlab/code project create "My Project" --workspace ${ws.slug}`,
-    );
+    const key = resolveApiKey(args["api-key"]);
+    const ws = await createWorkspace(key, args.name);
+    consola.success(`Created workspace '${ws.name}' (${ws.slug})`);
   },
 });
 

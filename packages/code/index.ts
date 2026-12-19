@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-import { defineCommand, runMain } from "citty";
-import { consola } from "consola";
+import { type ArgsDef, defineCommand, parseArgs, runMain } from "citty";
 
 import { branchCommand } from "./commands/branch";
 import { loginCommand } from "./commands/login";
 import { projectCommand, projectPathCommand } from "./commands/project";
-import { testCommand } from "./commands/test";
+import { statusCommand } from "./commands/status";
 import { workspaceCommand } from "./commands/workspace";
 import { checkCliVersion } from "./config";
 import { CLI_VERSION } from "./constants";
 import { startMcpServer } from "./mcp";
 import { resolveApiKey } from "./utils/auth";
+import { resolveProject } from "./utils/project";
 
 const main = defineCommand({
   meta: {
@@ -28,7 +28,7 @@ const main = defineCommand({
       type: "string",
       alias: "p",
       valueHint: "slug",
-      description: "Project slug in CartoCode",
+      description: "Project slug in CartoCode (or CARTOCODE_PROJECT)",
     },
     workspace: {
       type: "string",
@@ -40,13 +40,19 @@ const main = defineCommand({
       type: "string",
       alias: "b",
       valueHint: "name",
-      description: "Target branch override (defaults to active branch)",
+      description:
+        "Target branch override (or CARTOCODE_BRANCH; default: active branch, then git branch, then main)",
     },
-    apiKey: {
+    from: {
+      type: "string",
+      valueHint: "branch",
+      description: "Source branch for 'branch create' (default: main)",
+    },
+    "api-key": {
       type: "string",
       alias: "k",
       valueHint: "key",
-      description: "Override API key",
+      description: "Override API key (or CARTOCODE_API_KEY; default: from 'login')",
     },
   },
   subCommands: {
@@ -58,31 +64,47 @@ const main = defineCommand({
     branch: branchCommand,
     br: branchCommand,
     path: projectPathCommand,
-    test: testCommand,
-    status: testCommand,
+    status: statusCommand,
   },
   async setup({ args }) {
     await checkCliVersion({ force: false, isMcp: args.mcp });
   },
-  async run({ args }) {
-    if (args.mcp) {
-      const apiKey = resolveApiKey(args.apiKey);
-      const projectSlug = args.project || process.env.CARTOCODE_PROJECT;
-      if (!projectSlug) {
-        consola.error("Missing project slug.");
-        consola.info(
-          "Specify the project using --project <slug> (or -p <slug>).\n",
-        );
-        process.exit(1);
-      }
-
-      await startMcpServer({
-        apiKey,
-        projectSlug,
-        branchOverride: args.branch || process.env.CARTOCODE_BRANCH,
-      });
-    }
-  },
 });
 
-runMain(main);
+const MCP_ARGS: ArgsDef = {
+  mcp: { type: "boolean" },
+  project: { type: "string", alias: "p" },
+  branch: { type: "string", alias: "b" },
+  "api-key": { type: "string", alias: "k" },
+};
+
+const argv = process.argv.slice(2);
+const isHelp = argv.includes("--help") || argv.includes("-h");
+
+// citty treats the first non-flag argument as a subcommand, so `--mcp -p slug`
+// would mistake the slug for a command. Handle `--mcp` before subcommand
+// dispatch to keep the documented `--mcp -p <project>` invocation working.
+if (argv.includes("--mcp") && !isHelp) {
+  runMcp(argv).catch((err: unknown) => {
+    console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  });
+} else {
+  runMain(main);
+}
+
+async function runMcp(args: string[]): Promise<void> {
+  await checkCliVersion({ force: false, isMcp: true });
+  const parsed = parseArgs(args, MCP_ARGS) as {
+    project?: string;
+    branch?: string;
+    "api-key"?: string;
+  };
+  const apiKey = resolveApiKey(parsed["api-key"]);
+  const projectSlug = resolveProject(parsed.project);
+  await startMcpServer({
+    apiKey,
+    projectSlug,
+    branchOverride: parsed.branch || process.env.CARTOCODE_BRANCH,
+  });
+}

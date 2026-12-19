@@ -27,12 +27,12 @@ inqlab/
     │   ├── package.json      # Manifest for @inqlab/code
     │   ├── tsconfig.json     # Package TypeScript config
     │   ├── api.ts            # Authenticated HTTP client
-    │   ├── commands.ts       # CLI command handlers
-    │   ├── config.ts         # Global config (~/.cartocode/config.json) & active branch store
+    │   ├── commands/         # CLI command handlers
+    │   ├── config.ts         # Global config (~/.inqlab/code.json) & active branch store
     │   ├── constants.ts      # Immutable endpoints and server metadata
     │   ├── index.ts          # Executable binary entrypoint (zero exports)
     │   ├── mcp.ts            # Stdio Model Context Protocol gateway
-    │   └── skills.ts         # Architectural journaling reference guide
+    │   └── utils/            # Shared auth and project helpers
     │
     ├── sdk/                  # (Optional future package: @inqlab/sdk)
     │   ├── package.json      # Manifest for @inqlab/sdk
@@ -56,9 +56,7 @@ The root `package.json` links all subpackages together and is marked `"private":
   "name": "inqlab-monorepo",
   "private": true,
   "type": "module",
-  "workspaces": [
-    "packages/*"
-  ],
+  "workspaces": ["packages/*"],
   "scripts": {
     "build:code": "cd packages/code && bun run build",
     "build": "bun run --filter \"*\" build",
@@ -88,9 +86,7 @@ Inside `packages/code/package.json`, define the package name, executable binarie
     "inqlab-code": "./dist/index.js",
     "cartocode": "./dist/index.js"
   },
-  "files": [
-    "dist"
-  ],
+  "files": ["dist"],
   "engines": {
     "node": ">=18.0.0"
   },
@@ -131,6 +127,7 @@ Inside `packages/code/package.json`, define the package name, executable binarie
 ## 5. Adding Future Packages (e.g. `@inqlab/sdk`)
 
 To add a new package under the same `@inqlab` scope:
+
 1. Create a new directory under `packages/` (e.g. `packages/sdk/`).
 2. Add a `package.json` with `"name": "@inqlab/sdk"` and `"publishConfig": { "access": "public" }`.
 3. You can publish each package independently without affecting other packages.
@@ -153,6 +150,7 @@ This generates `dist/index.js` containing the executable shebang `#!/usr/bin/env
 ## 7. npm Organization Setup & Publishing
 
 ### Prerequisite: Register the `@inqlab` Scope on npmjs.com
+
 1. Log in to your npm account at [npmjs.com](https://www.npmjs.com).
 2. Click your profile icon $\rightarrow$ **Add Organization**.
 3. Organization Name: `inqlab` (Select the free public plan).
@@ -162,6 +160,7 @@ This generates `dist/index.js` containing the executable shebang `#!/usr/bin/env
    ```
 
 ### Publishing `@inqlab/code`
+
 Navigate to the package folder and publish:
 
 ```bash
@@ -193,18 +192,13 @@ npx @inqlab/code --mcp --project <project-slug>
 ```
 
 ### Cursor MCP Configuration (`.cursor/mcp.json`)
+
 ```json
 {
   "mcpServers": {
     "cartocode": {
       "command": "npx",
-      "args": [
-        "-y",
-        "@inqlab/code",
-        "--mcp",
-        "--project",
-        "my-project-slug"
-      ]
+      "args": ["-y", "@inqlab/code", "--mcp", "--project", "my-project-slug"]
     }
   }
 }

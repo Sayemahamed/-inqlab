@@ -2,8 +2,9 @@ import { defineCommand } from "citty";
 import { consola } from "consola";
 
 import { createBranch, listBranches } from "../api";
-import { setActiveBranch } from "../config";
+import { resolveBranch, setActiveBranch } from "../config";
 import { resolveApiKey } from "../utils/auth";
+import { resolveProject } from "../utils/project";
 
 export const branchListCommand = defineCommand({
   meta: {
@@ -15,10 +16,9 @@ export const branchListCommand = defineCommand({
       type: "string",
       alias: "p",
       valueHint: "slug",
-      description: "Project slug",
-      required: true,
+      description: "Project slug in CartoCode",
     },
-    apiKey: {
+    "api-key": {
       type: "string",
       alias: "k",
       valueHint: "key",
@@ -26,22 +26,21 @@ export const branchListCommand = defineCommand({
     },
   },
   async run({ args }) {
-    const key = resolveApiKey(args.apiKey);
-    const branches = await listBranches(key, args.project);
+    const key = resolveApiKey(args["api-key"]);
+    const project = resolveProject(args.project);
+    const active = resolveBranch(project);
+    const branches = await listBranches(key, project);
     if (branches.length === 0) {
-      consola.warn(
-        `No branches found for project '${args.project}'. Create one with: npx @inqlab/code branch create <name> -p ${args.project}`,
+      consola.info(
+        `No branches yet for '${project}'. Create one with: npx -y @inqlab/code branch create <name> -p ${project}`,
       );
       return;
     }
 
-    consola.info(`Branches for project '${args.project}' (${branches.length}):`);
     for (const b of branches) {
-      const parentStr = b.parentBranchId
-        ? `[parent: ${b.parentBranchId}]`
-        : "";
+      const own = b.activityCount - b.initialActivity;
       console.log(
-        `  • ${b.name.padEnd(25)} (${b.activityCount} activities) ${parentStr}`.trimEnd(),
+        `${b.name === active ? "*" : " "} ${b.name.padEnd(28)} ${String(b.activityCount).padStart(5)} entries (${own} own)`,
       );
     }
   },
@@ -50,7 +49,7 @@ export const branchListCommand = defineCommand({
 export const branchCreateCommand = defineCommand({
   meta: {
     name: "create",
-    description: "Fork branch copying state from active branch",
+    description: "Create a branch from another branch",
   },
   args: {
     name: {
@@ -63,15 +62,14 @@ export const branchCreateCommand = defineCommand({
       type: "string",
       alias: "p",
       valueHint: "slug",
-      description: "Project slug",
-      required: true,
+      description: "Project slug in CartoCode",
     },
     from: {
       type: "string",
       valueHint: "branch",
-      description: "Source branch to copy from (defaults to active branch)",
+      description: "Source branch for 'branch create' (default: main)",
     },
-    apiKey: {
+    "api-key": {
       type: "string",
       alias: "k",
       valueHint: "key",
@@ -79,18 +77,12 @@ export const branchCreateCommand = defineCommand({
     },
   },
   async run({ args }) {
-    const key = resolveApiKey(args.apiKey);
-    const result = await createBranch(
-      key,
-      args.project,
-      args.name,
-      args.from,
-    );
-    consola.success(`Branch '${result.branch}' created successfully!`);
-    consola.info(`Parent:     ${result.parentBranch}`);
-    consola.info(`Activities: ${result.activityCount}`);
-    consola.info(
-      `Switch to it now:\n  npx @inqlab/code branch switch ${result.branch} -p ${args.project}`,
+    const key = resolveApiKey(args["api-key"]);
+    const project = resolveProject(args.project);
+    const b = await createBranch(key, project, args.name, args.from);
+    setActiveBranch(project, b.name);
+    consola.success(
+      `Created '${b.name}' from '${b.sourceBranch}' (${b.initialActivity} entries copied) and made it active.`,
     );
   },
 });
@@ -98,23 +90,22 @@ export const branchCreateCommand = defineCommand({
 export const branchSwitchCommand = defineCommand({
   meta: {
     name: "switch",
-    description: "Switch active branch",
+    description: "Set the branch MCP sessions write to",
   },
   args: {
     name: {
       type: "positional",
       valueHint: "name",
-      description: "Target branch name to switch to",
+      description: "Target branch name",
       required: true,
     },
     project: {
       type: "string",
       alias: "p",
       valueHint: "slug",
-      description: "Project slug",
-      required: true,
+      description: "Project slug in CartoCode",
     },
-    apiKey: {
+    "api-key": {
       type: "string",
       alias: "k",
       valueHint: "key",
@@ -122,25 +113,20 @@ export const branchSwitchCommand = defineCommand({
     },
   },
   async run({ args }) {
-    const key = resolveApiKey(args.apiKey);
-    const branches = await listBranches(key, args.project);
-    const found = branches.find((b) => b.name === args.name);
-    if (!found) {
-      consola.warn(
-        `Branch '${args.name}' was not found in project '${args.project}'.`,
-      );
+    const key = resolveApiKey(args["api-key"]);
+    const project = resolveProject(args.project);
+    const exists = (await listBranches(key, project)).some(
+      (b) => b.name === args.name,
+    );
+    setActiveBranch(project, args.name);
+    consola.success(
+      `Active branch for '${project}' is now '${args.name}'.`,
+    );
+    if (!exists) {
       consola.info(
-        `To create it, run: npx @inqlab/code branch create ${args.name} -p ${args.project}`,
+        "It doesn't exist yet; it is forked from main on first use.",
       );
     }
-
-    setActiveBranch(args.project, args.name);
-    consola.success(
-      `Active branch for '${args.project}' set to '${args.name}'`,
-    );
-    consola.box(
-      `Active branch set to '${args.name}'.\n\nModel Context Protocol sessions targeting '${args.project}' will automatically route to '${args.name}' without restarting your editor.`,
-    );
   },
 });
 

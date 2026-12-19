@@ -1,6 +1,6 @@
 {
   "name": "@inqlab/code",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "CartoCode Architecture Graph Engine & Model Context Protocol (MCP) CLI",
   "homepage": "https://cartocode.inqlab.dev",
   "repository": {
@@ -31,8 +31,7 @@
   "dependencies": {
     "@modelcontextprotocol/server": "^2.3.1",
     "citty": "^0.1.6",
-    "consola": "^3.4.0",
-    "zod": "^4.2.0"
+    "consola": "^3.4.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

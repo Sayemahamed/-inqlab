@@ -1,9 +1,9 @@
-import { exec, execSync } from "node:child_process";
+import { execFile, execSync } from "node:child_process";
 import fs from "node:fs";
 
 import { consola } from "consola";
 
-import { type CliVersionPayload, fetchCliVersion } from "./api";
+import { type CliVersion, getCliVersion } from "./api";
 import { CLI_VERSION, CONFIG_DIR, CONFIG_FILE } from "./constants";
 
 export interface ProjectConfig {
@@ -12,11 +12,13 @@ export interface ProjectConfig {
 
 export interface VersionCache {
   lastChecked: number;
-  payload: CliVersionPayload;
+  payload: CliVersion;
 }
 
+/** `~/.inqlab/code.json` */
 export interface CliConfig {
   apiKey?: string;
+  /** Active branch per project slug, set by `branch switch` / `branch create`. */
   projects?: Record<string, ProjectConfig>;
   versionCache?: VersionCache;
 }
@@ -45,9 +47,6 @@ export function loadConfig(): CliConfig {
  */
 export function saveConfig(updates: Partial<CliConfig>): void {
   try {
-    if (!fs.existsSync(CONFIG_DIR)) {
-      fs.mkdirSync(CONFIG_DIR, { recursive: true });
-    }
     const current = loadConfig();
     const updated: CliConfig = {
       ...current,
@@ -57,7 +56,12 @@ export function saveConfig(updates: Partial<CliConfig>): void {
         ...(updates.projects ?? {}),
       },
     };
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(updated, null, 2), "utf-8");
+    fs.mkdirSync(CONFIG_DIR, { recursive: true });
+    fs.writeFileSync(CONFIG_FILE, JSON.stringify(updated, null, 2), {
+      encoding: "utf-8",
+      mode: 0o600, // holds the API key
+    });
+    fs.chmodSync(CONFIG_FILE, 0o600);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`Failed to save configuration: ${message}`);
@@ -101,11 +105,14 @@ export function getGitBranch(): string | null {
 }
 
 /**
- * Resolves the target branch using the hierarchical fallback chain:
- * 1. Explicit command line argument
- * 2. Active branch from global config for this project
- * 3. Current Git branch
- * 4. "main" default
+ * Branch the agent writes to, first match wins:
+ * 1. `--branch` / `CARTOCODE_BRANCH`
+ * 2. the project's active branch from `branch switch`
+ * 3. the current git branch
+ * 4. `main`
+ *
+ * The server forks a missing branch from `main` on first use, so following
+ * the git branch gives every feature branch its own journal automatically.
  */
 export function resolveBranch(
   projectSlug: string,
@@ -129,16 +136,16 @@ export function resolveBranch(
  * Opens a URL in the user's default browser across Darwin, Windows, and Linux.
  */
 export function openBrowser(url: string): void {
-  const cmd =
+  const command =
     process.platform === "darwin"
       ? "open"
       : process.platform === "win32"
-        ? "start"
+        ? "cmd"
         : "xdg-open";
-  exec(`${cmd} "${url}"`, (err) => {
-    if (err) {
-      console.log(`\nPlease open this URL in your browser:\n  ${url}\n`);
-    }
+  const args =
+    process.platform === "win32" ? ["/c", "start", "", url] : [url];
+  execFile(command, args, (err) => {
+    if (err) console.log(`\nOpen this URL in your browser:\n  ${url}\n`);
   });
 }
 
@@ -161,10 +168,9 @@ export function compareSemver(v1: string, v2: string): number {
 }
 
 /**
- * Evaluates the 3-level version policy against the hosted server endpoint.
- * Level 1: "There is an update" -> Informational notice.
- * Level 2: "Please update" -> Deprecation warning box.
- * Level 3: "Shut the CLI" -> Hard fatal termination with exit code 1.
+ * Applies the server's version policy (`GET /cli/version`, cached for a day):
+ * below `minSupported` exits, below `deprecated` warns, below `latest` hints.
+ * In MCP mode only the hard stop is reported (on stderr), keeping stdout clean.
  */
 export async function checkCliVersion(
   options: {
@@ -176,7 +182,7 @@ export async function checkCliVersion(
   const now = Date.now();
   const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
-  let payload: CliVersionPayload | undefined = config.versionCache?.payload;
+  let payload: CliVersion | undefined = config.versionCache?.payload;
   const shouldFetch =
     options.force ||
     !config.versionCache ||
@@ -184,7 +190,7 @@ export async function checkCliVersion(
 
   if (shouldFetch) {
     try {
-      payload = await fetchCliVersion();
+      payload = await getCliVersion();
       saveConfig({
         versionCache: {
           lastChecked: now,
@@ -200,23 +206,18 @@ export async function checkCliVersion(
     return;
   }
 
+  const update = "npx -y @inqlab/code@latest";
+  const notice = payload.message ? `\n${payload.message}` : "";
+
   // Level 3: Hard Block / Shut the CLI
   if (compareSemver(CLI_VERSION, payload.minSupported) < 0) {
-    const notice = payload.message
-      ? `\nServer Notice: ${payload.message}\n`
-      : "";
     if (options.isMcp) {
-      consola.options.stdout = process.stderr;
-      consola.error(
-        `[CARTOCODE_OUTDATED_ERROR] CLI v${CLI_VERSION} is below minimum supported v${payload.minSupported}.`,
+      console.error(
+        `[CARTOCODE_OUTDATED_ERROR] @inqlab/code v${CLI_VERSION} is below minimum supported v${payload.minSupported}. Update: ${update}${notice}`,
       );
-      if (payload.message) {
-        consola.error(`Server Notice: ${payload.message}`);
-      }
-      consola.error("Please update immediately: npx @inqlab/code@latest");
     } else {
       consola.box(
-        `✖ OUTDATED CLI VERSION BLOCKED\n\nYour current version (v${CLI_VERSION}) is no longer supported by CartoCode.\nMinimum required version: v${payload.minSupported}\nLatest version: v${payload.latest}${notice}\nPlease update immediately to continue:\n  npx @inqlab/code@latest`,
+        `✖ OUTDATED CLI VERSION BLOCKED\n\nYour current version (v${CLI_VERSION}) is no longer supported by CartoCode.\nMinimum required version: v${payload.minSupported}\nLatest version: v${payload.latest}${notice}\nPlease update immediately to continue:\n  ${update}`,
       );
     }
     process.exit(1);
@@ -229,11 +230,8 @@ export async function checkCliVersion(
 
   // Level 2: Deprecation Warning ("Please update")
   if (compareSemver(CLI_VERSION, payload.deprecated) < 0) {
-    const notice = payload.message
-      ? `\nServer Notice: ${payload.message}\n`
-      : "";
     consola.box(
-      `⚠ UPDATE RECOMMENDED\n\nYour CLI version (v${CLI_VERSION}) is deprecated and will soon be unsupported.\nLatest version: v${payload.latest}${notice}\nPlease update now:\n  npx @inqlab/code@latest`,
+      `⚠ UPDATE RECOMMENDED\n\nYour CLI version (v${CLI_VERSION}) is deprecated and will soon be unsupported.\nLatest version: v${payload.latest}${notice}\nPlease update now:\n  ${update}`,
     );
     return;
   }
@@ -241,11 +239,10 @@ export async function checkCliVersion(
   // Level 1: Notice ("There is an update")
   if (compareSemver(CLI_VERSION, payload.latest) < 0) {
     consola.info(
-      `Update available: v${CLI_VERSION} → v${payload.latest} (run: npx @inqlab/code@latest)`,
+      `Update available: v${CLI_VERSION} → v${payload.latest} (run: ${update})`,
     );
   }
 
-  // General server announcement (if provided and not already displayed in Level 2 / 3)
   if (payload.message && payload.message.trim().length > 0) {
     consola.info(`CartoCode Notice: ${payload.message.trim()}`);
   }

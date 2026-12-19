@@ -1,8 +1,9 @@
 import { defineCommand } from "citty";
 import { consola } from "consola";
 
-import { createProject, listProjects, updateProjectPath } from "../api";
+import { createProject, listProjects, setProjectPath } from "../api";
 import { resolveApiKey } from "../utils/auth";
+import { resolveProject } from "../utils/project";
 
 export const projectListCommand = defineCommand({
   meta: {
@@ -15,9 +16,8 @@ export const projectListCommand = defineCommand({
       alias: "w",
       valueHint: "slug",
       description: "Filter by workspace slug",
-      required: false,
     },
-    apiKey: {
+    "api-key": {
       type: "string",
       alias: "k",
       valueHint: "key",
@@ -25,25 +25,15 @@ export const projectListCommand = defineCommand({
     },
   },
   async run({ args }) {
-    const key = resolveApiKey(args.apiKey);
+    const key = resolveApiKey(args["api-key"]);
     const projects = await listProjects(key, args.workspace);
     if (projects.length === 0) {
-      consola.warn(
-        "No projects found. Create one using: npx @inqlab/code project create <name> --workspace <slug>",
-      );
+      consola.info("No projects found.");
       return;
     }
 
-    consola.info(`Your Projects (${projects.length}):`);
     for (const p of projects) {
-      const wsStr = p.workspaceName
-        ? `[workspace: ${p.workspaceName}]`
-        : p.workspaceSlug
-          ? `[workspace: ${p.workspaceSlug}]`
-          : "";
-      console.log(
-        `  • ${p.name.padEnd(25)} [slug: ${p.slug}]  ${wsStr}`.trimEnd(),
-      );
+      console.log(`  ${p.slug.padEnd(28)} ${p.name}  [${p.workspaceSlug}]`);
     }
   },
 });
@@ -67,18 +57,7 @@ export const projectCreateCommand = defineCommand({
       description: "Target workspace slug",
       required: true,
     },
-    description: {
-      type: "string",
-      alias: "d",
-      valueHint: "text",
-      description: "Project description",
-    },
-    readme: {
-      type: "string",
-      valueHint: "text",
-      description: "Project README text",
-    },
-    apiKey: {
+    "api-key": {
       type: "string",
       alias: "k",
       valueHint: "key",
@@ -86,43 +65,32 @@ export const projectCreateCommand = defineCommand({
     },
   },
   async run({ args }) {
-    const key = resolveApiKey(args.apiKey);
-    const proj = await createProject(
-      key,
-      args.workspace,
-      args.name,
-      args.description,
-      args.readme,
-    );
-    consola.success("Project created successfully!");
-    consola.info(`Name: ${proj.name}`);
-    consola.info(`Slug: ${proj.slug}`);
-    consola.info(
-      `Link your local repo to this project:\n  npx @inqlab/code project path ${proj.slug} /path/to/repo`,
-    );
+    const key = resolveApiKey(args["api-key"]);
+    const p = await createProject(key, args.workspace, args.name);
+    consola.success(`Created project '${p.name}' (${p.slug})`);
+    consola.info(`Connect an agent: npx -y @inqlab/code --mcp -p ${p.slug}`);
   },
 });
 
 export const projectPathCommand = defineCommand({
   meta: {
     name: "path",
-    description: "Link local repository path for IDE navigation",
+    description: "Link a local checkout (default: cwd)",
   },
   args: {
     project: {
       type: "string",
       alias: "p",
       valueHint: "slug",
-      description: "Project slug",
-      required: true,
+      description: "Project slug in CartoCode",
     },
     path: {
       type: "positional",
-      valueHint: "path",
-      description: "Local repository path (defaults to current working directory)",
+      valueHint: "dir",
+      description: "Local checkout directory (defaults to current directory)",
       required: false,
     },
-    apiKey: {
+    "api-key": {
       type: "string",
       alias: "k",
       valueHint: "key",
@@ -130,12 +98,11 @@ export const projectPathCommand = defineCommand({
     },
   },
   async run({ args }) {
-    const key = resolveApiKey(args.apiKey);
+    const key = resolveApiKey(args["api-key"]);
+    const project = resolveProject(args.project);
     const targetPath = args.path || process.cwd();
-    const result = await updateProjectPath(key, args.project, targetPath);
-    consola.success("Repository path linked successfully!");
-    consola.info(`Project: ${result.project}`);
-    consola.info(`Path:    ${result.path}`);
+    const result = await setProjectPath(key, project, targetPath);
+    consola.success(`Linked ${result.project} → ${result.path}`);
   },
 });
 
@@ -147,6 +114,5 @@ export const projectCommand = defineCommand({
   subCommands: {
     list: projectListCommand,
     create: projectCreateCommand,
-    path: projectPathCommand,
   },
 });

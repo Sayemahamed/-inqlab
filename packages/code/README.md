@@ -20,6 +20,8 @@
 
 It connects AI development assistants (like **Cursor**, **Claude Desktop**, and **Windsurf**) directly to your live software architecture graph over stdio JSON-RPC.
 
+The MCP tool list is discovered dynamically from the server, so new or changed tools reach agents without a CLI release.
+
 ### Why CartoCode?
 
 * 🧠 **Architectural Grounding**: Eliminates hallucinated dependencies by feeding real structural dependency subgraphs into your AI context.
@@ -35,17 +37,17 @@ No permanent global installation required—run directly with `npx` (or `bunx`):
 
 ```bash
 # 1. Authenticate via browser callback
-npx @inqlab/code login
+npx -y @inqlab/code login
 
 # 2. View workspaces and projects
-npx @inqlab/code workspace list
-npx @inqlab/code project list
+npx -y @inqlab/code workspace list
+npx -y @inqlab/code project list
 
 # 3. Set your active branch
-npx @inqlab/code branch switch feat/my-branch -p <project-slug>
+npx -y @inqlab/code branch switch feat/my-branch -p <project-slug>
 
 # 4. Start the MCP stdio gateway
-npx @inqlab/code --mcp -p <project-slug>
+npx -y @inqlab/code --mcp -p <project-slug>
 ```
 
 ---
@@ -73,7 +75,7 @@ Add the following to your project's `.cursor/mcp.json` (or global Cursor MCP set
 }
 ```
 
-> **Dynamic Branch Resolution**: You do not need to hardcode `--branch` in `.cursor/mcp.json`. Running `npx @inqlab/code branch switch <name> -p <slug>` in any terminal immediately redirects the active MCP session to that branch.
+> **Dynamic Branch Resolution**: You do not need to hardcode `--branch` in `.cursor/mcp.json`. Running `npx -y @inqlab/code branch switch <name> -p <slug>` in any terminal immediately redirects the active MCP session to that branch.
 
 ### 2. Claude Desktop Setup (`claude_desktop_config.json`)
 
@@ -103,64 +105,48 @@ On Windows: `%APPDATA%\Claude\claude_desktop_config.json`
 
 | Command | Description |
 | :--- | :--- |
-| `npx @inqlab/code login` | Authenticate in browser via local loopback port |
-| `npx @inqlab/code workspace list` | List accessible workspaces for current user |
-| `npx @inqlab/code workspace create <name>` | Create a new workspace |
-| `npx @inqlab/code project list [-w <slug>]` | List projects (all or filtered by workspace) |
-| `npx @inqlab/code project create <name> -w <slug>` | Create a new project within a workspace |
-| `npx @inqlab/code project path <slug> [path]` | Link local repository directory for IDE navigation |
-| `npx @inqlab/code branch list -p <slug>` | List project branches with activity counts |
-| `npx @inqlab/code branch switch <name> -p <slug>` | Set global active branch for project |
-| `npx @inqlab/code branch create <name> -p <slug>` | Fork branch copying state from active branch |
-| `npx @inqlab/code test -p <slug>` | Test API key validation and branch latency |
-| `npx @inqlab/code --mcp -p <slug>` | Launch stdio Model Context Protocol gateway |
+| `npx -y @inqlab/code login` | Authenticate in browser via local loopback port |
+| `npx -y @inqlab/code workspace list` | List accessible workspaces for current user |
+| `npx -y @inqlab/code workspace create <name>` | Create a new workspace |
+| `npx -y @inqlab/code project list [-w <slug>]` | List projects (all or filtered by workspace) |
+| `npx -y @inqlab/code project create <name> -w <slug>` | Create a new project within a workspace |
+| `npx -y @inqlab/code path [dir] -p <slug>` | Link a local checkout for editor deep links (default: cwd) |
+| `npx -y @inqlab/code branch list -p <slug>` | List project branches with activity counts |
+| `npx -y @inqlab/code branch create <name> -p <slug> [--from <branch>]` | Create a branch and make it active |
+| `npx -y @inqlab/code branch switch <name> -p <slug>` | Set the branch MCP sessions write to |
+| `npx -y @inqlab/code status -p <slug>` | Check key, project access, branch, and tools |
+| `npx -y @inqlab/code --mcp -p <slug> [-b <branch>]` | Launch stdio Model Context Protocol gateway |
 
 ---
 
-## 🧰 Built-in MCP Tools
+## 🧰 MCP Tools
 
-When the server runs in `--mcp` mode, it exposes the following tool suite to the AI model:
+When the server runs in `--mcp` mode, it exposes the tool catalog published by `GET /mcp/tools`:
 
-| Tool | Purpose |
-| :--- | :--- |
-| `getArchitectureContext` | Retrieves system graph or focused subgraph for a focal file/symbol up to depth 3 |
-| `batchAddNodes` | Atomic batch creation/updating of architectural entities (`api`, `db`, `service`, `function`, etc.) |
-| `batchAddEdges` | Atomic batch creation of directional dependencies, calls, and contracts |
-| `retract` | Undoes recent recorded architectural journal activities on the active branch |
-| `skills` | Inlines complete workflow rules, naming taxonomy, and parameter contract conventions |
-
----
-
-## 📋 Architectural Taxonomy (Node Groups)
-
-When recording code nodes via `batchAddNodes`, standard categories include:
-
-- `api` — HTTP endpoints, GraphQL resolvers, tRPC procedures
-- `service` — Business logic layers and domain orchestrators
-- `db` — Database schemas, tables, collections, queries, migrations
-- `function` — Pure functions, utilities, math helpers
-- `component` — UI components and views
-- `middleware` — Request interceptors, guards, auth validators
-- `model` — Data models, schemas, entity types
-- `hook` — Composable lifecycle and state hooks
-- `config` — Configuration loaders and environment factories
+- The server is the source of truth for tool names, descriptions, input schemas, and agent instructions.
+- Every tool call is forwarded to `POST /mcp/rpc` with the active project and branch headers.
+- Tool-level problems are returned to the agent as `isError` results, and transport or HTTP failures never crash the server.
 
 ---
 
 ## ⚙️ Configuration & Environment
 
-Configuration is stored in `~/.cartocode/config.json`:
+Configuration is stored in `~/.inqlab/code.json`:
 
 ```json
 {
   "apiKey": "cc_live_...",
-  "activeBranches": {
-    "my-project-slug": "feat/user-auth"
+  "projects": {
+    "my-project-slug": {
+      "activeBranch": "feat/user-auth"
+    }
   }
 }
 ```
 
 Environment variable overrides:
+
+- `CARTOCODE_URL`: Point the CLI at another server instance (default `https://cartocode.inqlab.dev`).
 - `CARTOCODE_API_KEY`: Override stored API key.
 - `CARTOCODE_PROJECT`: Default project slug.
 - `CARTOCODE_BRANCH`: Override dynamic branch resolution.
