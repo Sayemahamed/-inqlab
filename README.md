@@ -15,10 +15,10 @@
 
 ## 📦 Packages in this Repository
 
-| Package | Version | Description | Platform |
-| :--- | :--- | :--- | :--- |
-| **[@inqlab/code](file:///home/sayem/Source/Nuxt/@inqlab/packages/code/README.md)** | `1.0.3` | CartoCode Architecture Graph Engine & Model Context Protocol (MCP) CLI | [cartocode.inqlab.dev](https://cartocode.inqlab.dev) |
-| **[@inqlab/intelli](file:///home/sayem/Source/Nuxt/@inqlab/packages/intelli/README.md)** | `1.0.1` | Intelli Autonomous In-Browser Voice Agent Control Plane & CLI | [intelli.inqlab.dev](https://intelli.inqlab.dev) |
+| Package                                                                                  | Version | Description                                                            | Platform                                             |
+| :--------------------------------------------------------------------------------------- | :------ | :--------------------------------------------------------------------- | :--------------------------------------------------- |
+| **[@inqlab/code](file:///home/sayem/Source/Nuxt/@inqlab/packages/code/README.md)**       | `1.0.5` | CartoCode Architecture Graph Engine & Model Context Protocol (MCP) CLI | [cartocode.inqlab.dev](https://cartocode.inqlab.dev) |
+| **[@inqlab/intelli](file:///home/sayem/Source/Nuxt/@inqlab/packages/intelli/README.md)** | `1.0.1` | Intelli Autonomous In-Browser Voice Agent Control Plane & CLI          | [intelli.inqlab.dev](https://intelli.inqlab.dev)     |
 
 ---
 
