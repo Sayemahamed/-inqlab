@@ -33,22 +33,66 @@ The MCP tool list is discovered dynamically from the server, so new or changed t
 
 ## 🚀 Quick Start
 
-No permanent global installation required—run directly with `npx` (or `bunx`):
+No permanent global installation required—run directly with `npx` (or `bunx`).
+
+### For humans: one interactive command
+
+```bash
+npx -y @inqlab/code@latest setup
+```
+
+Signs you in if needed, lists your workspaces (arrow keys to choose, **+ Create a new workspace** at the bottom), asks for a project name, creates the project, and writes `mcp.json` into the current directory.
+
+### For AI agents: a guide they can read
+
+Agents can't drive interactive prompts, and without help they start reading this package's source from npm. Point them at:
+
+```bash
+npx -y @inqlab/code@latest guide
+```
+
+It prints what CartoCode is and the complete non-interactive setup, step by step, as plain Markdown. `setup` refuses to run without a terminal and points back to `guide`.
+
+### Step by step
 
 ```bash
 # 1. Authenticate via browser callback
-npx -y @inqlab/code login
+npx -y @inqlab/code@latest login
 
 # 2. View workspaces and projects
-npx -y @inqlab/code workspace list
-npx -y @inqlab/code project list
+npx -y @inqlab/code@latest workspace list
+npx -y @inqlab/code@latest project list
 
-# 3. Set your active branch
-npx -y @inqlab/code branch switch feat/my-branch -p <project-slug>
+# 3. Create a project (also writes ./mcp.json)
+npx -y @inqlab/code@latest project create "My App" -w <workspace-slug>
 
-# 4. Start the MCP stdio gateway
-npx -y @inqlab/code --mcp -p <project-slug>
+# 4. Set your active branch
+npx -y @inqlab/code@latest branch switch feat/my-branch -p <project-slug>
+
+# 5. Start the MCP stdio gateway (your editor does this for you)
+npx -y @inqlab/code@latest --mcp -p <project-slug>
 ```
+
+---
+
+## 📄 `mcp.json`
+
+Every project creation (`project create` and `setup`) writes an `mcp.json` into the directory you run it from:
+
+```json
+{
+  "mcpServers": {
+    "cartocode": {
+      "command": "npx",
+      "args": ["-y", "@inqlab/code@latest", "--mcp", "-p", "<project-slug>"]
+    }
+  }
+}
+```
+
+- An existing `mcp.json` is **merged**, never replaced: other servers stay, only the `cartocode` entry is set. A file that isn't valid JSON is left untouched and the snippet is printed instead.
+- It holds no secrets. The API key stays in `~/.inqlab/code.json`, so the file is safe to commit.
+- No client reads a root `mcp.json` by itself. Copy the entry to where your client looks (see below). `guide` lists the locations.
 
 ---
 
@@ -65,7 +109,7 @@ Add the following to your project's `.cursor/mcp.json` (or global Cursor MCP set
       "command": "npx",
       "args": [
         "-y",
-        "@inqlab/code",
+        "@inqlab/code@latest",
         "--mcp",
         "--project",
         "my-project-slug"
@@ -75,7 +119,7 @@ Add the following to your project's `.cursor/mcp.json` (or global Cursor MCP set
 }
 ```
 
-> **Dynamic Branch Resolution**: You do not need to hardcode `--branch` in `.cursor/mcp.json`. Running `npx -y @inqlab/code branch switch <name> -p <slug>` in any terminal immediately redirects the active MCP session to that branch.
+> **Dynamic Branch Resolution**: You do not need to hardcode `--branch` in `.cursor/mcp.json`. Running `npx -y @inqlab/code@latest branch switch <name> -p <slug>` in any terminal immediately redirects the active MCP session to that branch.
 
 ### 2. Claude Desktop Setup (`claude_desktop_config.json`)
 
@@ -89,7 +133,7 @@ On Windows: `%APPDATA%\Claude\claude_desktop_config.json`
       "command": "npx",
       "args": [
         "-y",
-        "@inqlab/code",
+        "@inqlab/code@latest",
         "--mcp",
         "--project",
         "my-project-slug"
@@ -105,11 +149,13 @@ On Windows: `%APPDATA%\Claude\claude_desktop_config.json`
 
 | Command | Description |
 | :--- | :--- |
+| `npx -y @inqlab/code@latest guide` | Print what CartoCode is and the step-by-step setup, for AI agents |
+| `npx -y @inqlab/code@latest setup` | Interactive setup for humans: pick a workspace, create a project, get `mcp.json` |
 | `npx -y @inqlab/code login` | Authenticate in browser via local loopback port |
 | `npx -y @inqlab/code workspace list` | List accessible workspaces for current user |
 | `npx -y @inqlab/code workspace create <name>` | Create a new workspace |
 | `npx -y @inqlab/code project list [-w <slug>]` | List projects (all or filtered by workspace) |
-| `npx -y @inqlab/code project create <name> -w <slug>` | Create a new project within a workspace |
+| `npx -y @inqlab/code project create <name> -w <slug>` | Create a new project within a workspace and write `mcp.json` to the current directory |
 | `npx -y @inqlab/code path [dir] -p <slug>` | Link a local checkout for editor deep links (default: cwd) |
 | `npx -y @inqlab/code branch list -p <slug>` | List project branches with activity counts |
 | `npx -y @inqlab/code branch create <name> -p <slug> [--from <branch>]` | Create a branch and make it active |

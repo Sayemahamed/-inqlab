@@ -2,10 +2,15 @@ import { consola } from "consola";
 
 import { loadConfig } from "../config";
 
+/**
+ * API key from `--api-key`, `CARTOCODE_API_KEY`, or the config file. Never exits.
+ */
+export function findApiKey(overrideKey?: string): string | undefined {
+  return overrideKey || process.env.CARTOCODE_API_KEY || loadConfig().apiKey;
+}
+
 export function resolveApiKey(overrideKey?: string): string {
-  const config = loadConfig();
-  const apiKey =
-    overrideKey || process.env.CARTOCODE_API_KEY || config.apiKey;
+  const apiKey = findApiKey(overrideKey);
 
   if (!apiKey) {
     consola.error("Missing API key.");

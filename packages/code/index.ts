@@ -2,8 +2,10 @@
 import { type ArgsDef, defineCommand, parseArgs, runMain } from "citty";
 
 import { branchCommand } from "./commands/branch";
+import { guideCommand } from "./commands/guide";
 import { loginCommand } from "./commands/login";
 import { projectCommand, projectPathCommand } from "./commands/project";
+import { setupCommand } from "./commands/setup";
 import { statusCommand } from "./commands/status";
 import { workspaceCommand } from "./commands/workspace";
 import { checkCliVersion } from "./config";
@@ -56,6 +58,8 @@ const main = defineCommand({
     },
   },
   subCommands: {
+    guide: guideCommand,
+    setup: setupCommand,
     login: loginCommand,
     workspace: workspaceCommand,
     ws: workspaceCommand,
@@ -66,7 +70,10 @@ const main = defineCommand({
     path: projectPathCommand,
     status: statusCommand,
   },
-  async setup({ args }) {
+  async setup({ rawArgs, args }) {
+    // `guide` is read by agents: keep its stdout to the guide alone, and
+    // skip the daily network check so it prints instantly and offline.
+    if (rawArgs[0] === "guide") return;
     await checkCliVersion({ force: false, isMcp: args.mcp });
   },
 });

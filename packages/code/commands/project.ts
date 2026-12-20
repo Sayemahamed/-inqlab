@@ -3,6 +3,7 @@ import { consola } from "consola";
 
 import { createProject, listProjects, setProjectPath } from "../api";
 import { resolveApiKey } from "../utils/auth";
+import { reportMcpFile, writeMcpFile } from "../utils/mcp-file";
 import { resolveProject } from "../utils/project";
 
 export const projectListCommand = defineCommand({
@@ -41,7 +42,8 @@ export const projectListCommand = defineCommand({
 export const projectCreateCommand = defineCommand({
   meta: {
     name: "create",
-    description: "Create a project in a workspace",
+    description:
+      "Create a project in a workspace and write mcp.json to the current directory",
   },
   args: {
     name: {
@@ -68,7 +70,7 @@ export const projectCreateCommand = defineCommand({
     const key = resolveApiKey(args["api-key"]);
     const p = await createProject(key, args.workspace, args.name);
     consola.success(`Created project '${p.name}' (${p.slug})`);
-    consola.info(`Connect an agent: npx -y @inqlab/code --mcp -p ${p.slug}`);
+    reportMcpFile(writeMcpFile(p.slug), p.slug);
   },
 });
 
