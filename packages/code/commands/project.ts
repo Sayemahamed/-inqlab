@@ -3,7 +3,8 @@ import { consola } from "consola";
 
 import { createProject, listProjects, setProjectPath } from "../api";
 import { resolveApiKey } from "../utils/auth";
-import { reportMcpFile, writeMcpFile } from "../utils/mcp-file";
+import { GENERIC_CLIENT } from "../utils/clients";
+import { reportMcpConfig, writeMcpConfig } from "../utils/mcp-file";
 import { resolveProject } from "../utils/project";
 
 export const projectListCommand = defineCommand({
@@ -70,7 +71,11 @@ export const projectCreateCommand = defineCommand({
     const key = resolveApiKey(args["api-key"]);
     const p = await createProject(key, args.workspace, args.name);
     consola.success(`Created project '${p.name}' (${p.slug})`);
-    reportMcpFile(writeMcpFile(p.slug), p.slug);
+    reportMcpConfig(
+      GENERIC_CLIENT,
+      writeMcpConfig(GENERIC_CLIENT, p.slug),
+      p.slug,
+    );
   },
 });
 

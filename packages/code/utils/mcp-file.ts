@@ -1,131 +1,210 @@
+/**
+ * Adds the CartoCode server to a client's config file. An existing file is
+ * edited, never replaced: other servers, settings and comments survive, and a
+ * file that can't be edited safely is left untouched.
+ */
 import fs from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { consola } from "consola";
-import { colors } from "consola/utils";
-
+// The ESM build by path: Bun otherwise bundles the package's UMD build, whose
+// internal require() calls crash under Node.
 import {
-  BASE_URL,
-  DEFAULT_BASE_URL,
-  MCP_FILE_NAME,
-  MCP_SERVER_NAME,
-  NPX_COMMAND,
-  NPX_PACKAGE,
-} from "../constants";
+  applyEdits,
+  modify,
+  parse,
+  type ParseError,
+} from "jsonc-parser/lib/esm/main.js";
+import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 
-interface McpServerEntry {
-  command: string;
-  args: string[];
-  env?: Record<string, string>;
+import { MCP_SERVER_NAME } from "../constants";
+import { displayPath, isRecord, mcpLaunch, type McpClient } from "./clients";
+
+export type McpFileResult = {
+  path: string;
+  /**
+   * The CartoCode entry alone. The whole file is never echoed, because other
+   * servers' entries can hold secrets.
+   */
+  snippet: string;
+} & ({ status: "created" | "updated" } | { status: "skipped"; reason: string });
+
+const toJson = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+const nest = (keys: string[], value: unknown): unknown =>
+  keys.reduceRight((inner, key) => ({ [key]: inner }), value);
+
+const isToml = (file: string) => file.endsWith(".toml");
+
+/** The text `client` needs for this project, as it would look in a new file. */
+export function renderEntry(
+  client: McpClient,
+  projectSlug: string,
+  file: string = client.file(process.cwd()),
+): string {
+  const entry = client.entry(mcpLaunch(projectSlug));
+  const tree = nest([...client.serversPath({}), MCP_SERVER_NAME], entry);
+  return isToml(file)
+    ? `${stringifyToml(tree as Record<string, unknown>).trimEnd()}\n`
+    : toJson(tree);
 }
 
-export type McpFileResult =
-  | {
-      /** `updated`: the file existed; only the cartocode entry was added or replaced. */
-      status: "created" | "updated";
-      path: string;
-      content: string;
-    }
-  | {
-      status: "skipped";
-      path: string;
-      reason: string;
-      /** What the file should contain, for the user to place by hand. */
-      content: string;
-    };
-
-/**
- * The server entry agents launch. It carries no secrets: the API key stays in
- * ~/.inqlab/code.json, so the file is safe to commit.
- */
-function serverEntry(projectSlug: string): McpServerEntry {
-  const entry: McpServerEntry = {
-    command: "npx",
-    args: ["-y", NPX_PACKAGE, "--mcp", "-p", projectSlug],
+/** Keeps the indentation and line endings the file already uses. */
+function formattingOf(text: string) {
+  const indent = /^([ \t]+)["{[]/m.exec(text)?.[1] ?? "  ";
+  const tabs = indent.startsWith("\t");
+  return {
+    insertSpaces: !tabs,
+    tabSize: tabs ? 1 : indent.length,
+    eol: text.includes("\r\n") ? "\r\n" : "\n",
   };
-  // A project on a non-default instance is unreachable without the same URL.
-  if (BASE_URL !== DEFAULT_BASE_URL) entry.env = { CARTOCODE_URL: BASE_URL };
-  return entry;
 }
 
-const render = (config: unknown) => `${JSON.stringify(config, null, 2)}\n`;
+/** JSON and JSONC: surgical edit, so comments and layout are preserved. */
+function mergeJson(
+  text: string,
+  client: McpClient,
+  projectSlug: string,
+): string {
+  const errors: ParseError[] = [];
+  const config: unknown = parse(text, errors, { allowTrailingComma: true });
+  if (errors.length > 0) throw new Error("it is not valid JSON");
+  if (!isRecord(config)) throw new Error("its top level is not a JSON object");
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+  const keys = client.serversPath(config);
+  let node: unknown = config;
+  for (const [depth, key] of keys.entries()) {
+    node = (node as Record<string, unknown>)[key];
+    if (node === undefined) break;
+    if (!isRecord(node)) {
+      throw new Error(
+        `its '${keys.slice(0, depth + 1).join(".")}' is not an object`,
+      );
+    }
+  }
 
-/**
- * Writes `mcp.json` into `dir`. An existing file is merged, never replaced:
- * other servers and top-level keys survive, and only `mcpServers.cartocode`
- * is set. A file that can't be merged safely is left untouched.
- */
-export function writeMcpFile(
+  const edits = modify(
+    text,
+    [...keys, MCP_SERVER_NAME],
+    client.entry(mcpLaunch(projectSlug)),
+    { formattingOptions: formattingOf(text) },
+  );
+  return applyEdits(text, edits);
+}
+
+const OWN_TABLE =
+  /^\s*\[\[?\s*mcp_servers\s*\.\s*(?:cartocode|"cartocode"|'cartocode')\s*[.\]]/;
+
+/** Drops `[mcp_servers.cartocode]` and its sub-tables, keeping what follows. */
+function removeOwnTables(text: string): string {
+  const kept: string[] = [];
+  /** Comments and blanks seen while skipping: they may belong to the next table. */
+  let trailing: string[] = [];
+  let skipping = false;
+
+  for (const line of text.split("\n")) {
+    if (/^\s*\[/.test(line)) {
+      skipping = OWN_TABLE.test(line);
+      if (!skipping) kept.push(...trailing);
+      trailing = [];
+    }
+    if (!skipping) kept.push(line);
+    else if (/^\s*(#|$)/.test(line)) trailing.push(line);
+    else trailing = [];
+  }
+  kept.push(...trailing);
+  return kept.join("\n");
+}
+
+/** Everything in a Codex config except the CartoCode server. */
+function withoutOwnServer(config: Record<string, unknown>) {
+  const { mcp_servers, ...rest } = config;
+  const { [MCP_SERVER_NAME]: _own, ...servers } = isRecord(mcp_servers)
+    ? mcp_servers
+    : {};
+  return { ...rest, mcp_servers: servers };
+}
+
+function mergeToml(text: string, block: string): string {
+  let before: Record<string, unknown>;
+  try {
+    before = parseToml(text);
+  } catch {
+    throw new Error("it is not valid TOML");
+  }
+
+  const next = `${removeOwnTables(text).trimEnd()}\n\n${block}`.trimStart();
+
+  // The edit is textual, so accept it only if nothing but our entry changed.
+  const unsafe =
+    "its 'cartocode' entry is written in a form that can't be updated";
+  let after: Record<string, unknown>;
+  try {
+    after = parseToml(next);
+  } catch {
+    throw new Error(unsafe);
+  }
+  if (!isDeepStrictEqual(withoutOwnServer(before), withoutOwnServer(after))) {
+    throw new Error(unsafe);
+  }
+  return next;
+}
+
+export function writeMcpConfig(
+  client: McpClient,
   projectSlug: string,
   dir: string = process.cwd(),
 ): McpFileResult {
-  const file = path.join(dir, MCP_FILE_NAME);
-  const fresh = { mcpServers: { [MCP_SERVER_NAME]: serverEntry(projectSlug) } };
+  const file = client.file(dir);
+  const snippet = renderEntry(client, projectSlug, file);
 
   try {
-    if (!fs.existsSync(file)) {
-      const content = render(fresh);
-      fs.writeFileSync(file, content, "utf-8");
-      return { status: "created", path: file, content };
-    }
+    const exists = fs.existsSync(file);
+    // A byte-order mark is legal on Windows but trips both parsers.
+    const text = exists
+      ? fs.readFileSync(file, "utf-8").replace(/^\uFEFF/, "")
+      : "";
+    const next = !text.trim()
+      ? snippet
+      : isToml(file)
+        ? mergeToml(text, snippet)
+        : mergeJson(text, client, projectSlug);
 
-    let existing: unknown;
-    try {
-      existing = JSON.parse(fs.readFileSync(file, "utf-8"));
-    } catch {
-      return skipped(file, fresh, "it is not valid JSON");
-    }
-    if (!isRecord(existing)) {
-      return skipped(file, fresh, "its top level is not a JSON object");
-    }
-    if (existing.mcpServers !== undefined && !isRecord(existing.mcpServers)) {
-      return skipped(file, fresh, "its 'mcpServers' is not an object");
-    }
-
-    const merged = {
-      ...existing,
-      mcpServers: { ...existing.mcpServers, ...fresh.mcpServers },
-    };
-    const content = render(merged);
-    fs.writeFileSync(file, content, "utf-8");
-    return { status: "updated", path: file, content };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, next, "utf-8");
+    return { status: exists ? "updated" : "created", path: file, snippet };
   } catch (err: unknown) {
     const reason = err instanceof Error ? err.message : String(err);
-    return skipped(file, fresh, reason);
+    return { status: "skipped", path: file, snippet, reason };
   }
-}
-
-function skipped(
-  file: string,
-  fresh: unknown,
-  reason: string,
-): McpFileResult {
-  return { status: "skipped", path: file, reason, content: render(fresh) };
 }
 
 /**
- * Tells the user (or the agent reading stdout) what happened to mcp.json and
- * hands over its content, so nothing needs to be re-derived.
+ * Tells the user (or the agent reading stdout) what happened to the config file
+ * and shows the entry, so nothing needs to be re-derived.
  */
-export function reportMcpFile(result: McpFileResult, projectSlug: string): void {
+export function reportMcpConfig(
+  client: McpClient,
+  result: McpFileResult,
+  projectSlug: string,
+): void {
+  const name = displayPath(client);
   if (result.status === "skipped") {
     consola.warn(
-      `Left ${result.path} untouched: ${result.reason}. Put this in your MCP config yourself:`,
+      `Left ${name} untouched: ${result.reason}. Add this to it yourself:`,
     );
-    console.log(result.content);
   } else {
     consola.success(
-      `${result.status === "created" ? "Created" : "Updated"} ${result.path}`,
+      `${result.status === "created" ? "Created" : "Updated"} ${name}`,
     );
-    console.log(result.content);
   }
+  console.log(result.snippet);
 
-  consola.info(
-    `Copy it to where your agent reads MCP config (Claude Code: ${colors.cyan(".mcp.json")}, Cursor: ${colors.cyan(".cursor/mcp.json")}).`,
-  );
-  consola.info(`Other clients and details: ${colors.cyan(`${NPX_COMMAND} guide`)}`);
-  consola.info(`Verify: ${colors.cyan(`${NPX_COMMAND} status -p ${projectSlug}`)}`);
+  if (client.userWide && result.status !== "skipped") {
+    consola.info(
+      `This config is shared by every folder, so they all use '${projectSlug}' now. Run setup again to switch.`,
+    );
+  }
+  consola.info(client.nextStep);
 }

@@ -1,4 +1,4 @@
-import { execFile, execSync } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import fs from "node:fs";
 
 import { consola } from "consola";
@@ -144,9 +144,20 @@ export function openBrowser(url: string): void {
         : "xdg-open";
   const args =
     process.platform === "win32" ? ["/c", "start", "", url] : [url];
-  execFile(command, args, (err) => {
-    if (err) console.log(`\nOpen this URL in your browser:\n  ${url}\n`);
+  const fallback = () =>
+    console.log(`\nOpen this URL in your browser:\n  ${url}\n`);
+  // Detached and unpiped: a launcher that runs the browser itself would
+  // otherwise keep the CLI alive until that browser closes.
+  const child = spawn(command, args, {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
   });
+  child.on("error", fallback);
+  child.on("exit", (code) => {
+    if (code) fallback();
+  });
+  child.unref();
 }
 
 function parseSemver(v: string): [number, number, number] {

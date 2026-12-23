@@ -6,6 +6,28 @@ import {
   MCP_FILE_NAME,
   NPX_COMMAND,
 } from "../constants";
+import { CLIENTS, displayPath } from "../utils/clients";
+import { renderEntry } from "../utils/mcp-file";
+
+/**
+ * One snippet per distinct file format, headed by the clients that use it.
+ * Built from the same table `setup` writes from.
+ */
+function renderClientConfigs(): string {
+  const groups = new Map<string, string[]>();
+  for (const client of CLIENTS) {
+    const snippet = renderEntry(client, "<project-slug>");
+    const name = `${client.label}: \`${displayPath(client)}\``;
+    groups.set(snippet, [...(groups.get(snippet) ?? []), name]);
+  }
+
+  return [...groups]
+    .map(([snippet, names]) => {
+      const lang = snippet.startsWith("{") ? "json" : "toml";
+      return `${names.map((n) => `- ${n}`).join("\n")}\n\n\`\`\`${lang}\n${snippet}\`\`\``;
+    })
+    .join("\n\n");
+}
 
 /**
  * Written for AI agents: plain Markdown on stdout, no colors, boxes or prompts.
@@ -26,72 +48,51 @@ This CLI is the bridge: \`--mcp\` runs a local stdio MCP server that forwards yo
 
 ## Rules
 
-- Run only the non-interactive commands on this page. \`setup\` is an interactive wizard for humans: do not run it.
+- Run only the commands on this page. \`setup\` and \`view\` are interactive menus for humans: do not run them.
 - Never run \`--mcp\` in your shell. It is a stdio server for an MCP client; it waits for input and never exits.
 - Keep \`@latest\` in every npx call. Outdated versions can be blocked by the server.
-- Never put an API key in ${MCP_FILE_NAME} or in the repository. The key lives in ~/.inqlab/code.json.
+- Never put an API key in a config file or in the repository. The key lives in ~/.inqlab/code.json.
 
 ## Steps
 
 ### 1. Check the user is signed in
 
-    ${cli} workspace list
+    ${cli} whoami
 
-- Prints lines like \`<slug>  <name>  (<role>)\`: signed in, go to step 2.
+- Prints "Signed in as ...": go to step 2.
 - Fails with "Missing API key": sign-in is a browser flow that only the user can finish. Ask them to run \`${cli} login\` in their terminal, wait for them to confirm, then run the command again. (A key can also be supplied as the CARTOCODE_API_KEY environment variable.)
 
 ### 2. Pick a workspace
 
-Ask the user which workspace to use (by slug) unless there is only one. If they have none or want a new one:
+    ${cli} workspace list
+
+Prints lines like \`<slug>  <name>  (<role>)\`. Ask the user which workspace to use (by slug) unless there is only one. If they have none or want a new one, this prints the new workspace's slug:
 
     ${cli} workspace create "<name>"
-
-It prints the new workspace's slug.
 
 ### 3. Pick or create the project
 
     ${cli} project list -w <workspace-slug>
 
-If a project for this codebase already exists, note its slug and continue at step 4 (existing project). Otherwise, from the repository root:
+If a project for this codebase already exists, note its slug and continue at step 4. Otherwise, from the repository root:
 
     ${cli} project create "<name>" -w <workspace-slug>
 
 This creates the project and writes ${MCP_FILE_NAME} into the current directory.
 
-### 4. Get ${MCP_FILE_NAME}
+### 4. Add the server to your MCP client
 
-\`project create\` writes it for you. For an existing project, create it yourself with that project's slug:
+No client reads a root ${MCP_FILE_NAME} unless it is listed for yours below. Put the "cartocode" entry in your client's file, creating it if needed. If the file already holds other servers or settings, add the entry to them; never overwrite the file. Project paths are relative to the repository root.
 
-    {
-      "mcpServers": {
-        "cartocode": {
-          "command": "npx",
-          "args": ["-y", "@inqlab/code@latest", "--mcp", "-p", "<project-slug>"]
-        }
-      }
-    }
+${renderClientConfigs()}
 
-If ${MCP_FILE_NAME} already exists, only the "cartocode" entry is added or replaced; other servers are kept.
+### 5. Verify, then restart the client
 
-### 5. Register it with your MCP client
+    ${cli} branch list -p <project-slug>
 
-No client reads a root ${MCP_FILE_NAME} by itself. Put the same server entry where yours looks for MCP config:
+It succeeds when the key can access the project (a new project may have no branches yet). Then restart or reload the MCP client (some need a new session, and some ignore project config until the user trusts the folder) so it launches the server. The CartoCode tools then appear, and the server sends its workflow instructions on connect: follow them.
 
-| Client | Where |
-| --- | --- |
-| Claude Code | \`.mcp.json\` in the repo root (same content), or \`claude mcp add cartocode -- npx -y @inqlab/code@latest --mcp -p <project-slug>\` |
-| Cursor | \`.cursor/mcp.json\` (same content) |
-| VS Code | \`.vscode/mcp.json\`, but the top-level key is \`servers\` and the entry needs \`"type": "stdio"\` |
-| Windsurf | \`~/.codeium/windsurf/mcp_config.json\` (same content) |
-| Claude Desktop | \`claude_desktop_config.json\` (same content) |
-
-If the target file already has other servers, add the "cartocode" entry to them; do not overwrite the file.
-
-### 6. Verify, then restart the client
-
-    ${cli} status -p <project-slug>
-
-Expect "Signed in as ..." and a Tools line. Then restart or reload the MCP client (some need a new session) so it launches the server. The CartoCode tools then appear, and the server sends its workflow instructions on connect: follow them.
+The user can browse the graph at ${BASE_URL}/projects/<project-slug>/visualize.
 
 ## Branches
 
@@ -102,7 +103,7 @@ You write to one branch per project: \`--branch\` / CARTOCODE_BRANCH, else the b
 - "Missing API key": the user has not run \`login\` (step 1).
 - "Missing project slug": pass \`-p <project-slug>\` or set CARTOCODE_PROJECT.
 - "CARTOCODE_OUTDATED_ERROR" or "OUTDATED CLI VERSION": use \`@latest\`.
-- The tools never appear: the entry is in the wrong file for your client (step 5), or the client was not restarted (step 6).
+- The tools never appear: the entry is in the wrong file for your client (step 4), or the client was not restarted or does not trust the folder yet (step 5).
 
 ## Environment variables
 

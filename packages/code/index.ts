@@ -6,7 +6,8 @@ import { guideCommand } from "./commands/guide";
 import { loginCommand } from "./commands/login";
 import { projectCommand, projectPathCommand } from "./commands/project";
 import { setupCommand } from "./commands/setup";
-import { statusCommand } from "./commands/status";
+import { viewCommand } from "./commands/view";
+import { whoamiCommand } from "./commands/whoami";
 import { workspaceCommand } from "./commands/workspace";
 import { checkCliVersion } from "./config";
 import { CLI_VERSION } from "./constants";
@@ -21,54 +22,44 @@ const main = defineCommand({
     description:
       "CartoCode Architecture Graph Engine & Model Context Protocol Gateway",
   },
+  // Root flags only configure `--mcp`; every subcommand declares its own.
   args: {
     mcp: {
       type: "boolean",
-      description: "Start stdio MCP server for Cursor / Claude",
+      description: "Start the stdio MCP server (your IDE or agent runs this)",
     },
     project: {
       type: "string",
       alias: "p",
       valueHint: "slug",
-      description: "Project slug in CartoCode (or CARTOCODE_PROJECT)",
-    },
-    workspace: {
-      type: "string",
-      alias: "w",
-      valueHint: "slug",
-      description: "Workspace slug in CartoCode",
+      description: "Project slug for --mcp (or CARTOCODE_PROJECT)",
     },
     branch: {
       type: "string",
       alias: "b",
       valueHint: "name",
       description:
-        "Target branch override (or CARTOCODE_BRANCH; default: active branch, then git branch, then main)",
-    },
-    from: {
-      type: "string",
-      valueHint: "branch",
-      description: "Source branch for 'branch create' (default: main)",
+        "Branch for --mcp (or CARTOCODE_BRANCH; default: active branch, then git branch, then main)",
     },
     "api-key": {
       type: "string",
       alias: "k",
       valueHint: "key",
-      description: "Override API key (or CARTOCODE_API_KEY; default: from 'login')",
+      description: "API key for --mcp (or CARTOCODE_API_KEY; default: from 'login')",
     },
   },
   subCommands: {
-    guide: guideCommand,
+    // For humans
     setup: setupCommand,
+    view: viewCommand,
     login: loginCommand,
+    whoami: whoamiCommand,
+    // For agents and scripts
+    guide: guideCommand,
     workspace: workspaceCommand,
-    ws: workspaceCommand,
     project: projectCommand,
-    proj: projectCommand,
     branch: branchCommand,
-    br: branchCommand,
     path: projectPathCommand,
-    status: statusCommand,
   },
   async setup({ rawArgs, args }) {
     // `guide` is read by agents: keep its stdout to the guide alone, and
