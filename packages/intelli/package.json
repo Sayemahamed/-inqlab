@@ -1,6 +1,6 @@
 {
   "name": "@inqlab/intelli",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "description": "Intelli Autonomous In-Browser Voice Agent Control Plane & CLI",
   "homepage": "https://intelli.inqlab.dev/",
   "repository": {
@@ -44,7 +44,6 @@
     "gemini",
     "control-plane",
     "in-browser-voice",
-    "webrtc",
     "speech-to-speech",
     "conversational-ai"
   ],

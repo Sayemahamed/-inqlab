@@ -1,20 +1,15 @@
 import { exec } from "node:child_process";
-import { consola } from "consola";
 
 /**
- * Opens a URL in the user's default browser across Darwin, Windows, and Linux.
+ * Opens a URL in the default browser. Failure is ignored: callers print the URL.
  */
 export function openBrowser(url: string): void {
   const cmd =
     process.platform === "darwin"
       ? "open"
       : process.platform === "win32"
-        ? "start"
+        ? 'start ""' // the first quoted argument of `start` is a window title
         : "xdg-open";
 
-  exec(`${cmd} "${url}"`, (err) => {
-    if (err) {
-      consola.info(`Please open this URL in your browser:\n  ${url}\n`);
-    }
-  });
+  exec(`${cmd} "${url}"`, () => {});
 }

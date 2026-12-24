@@ -37,10 +37,12 @@ bunx @inqlab/code --mcp -p <project-slug>
 ### 2. Intelli Voice Agent Control Plane (`@inqlab/intelli`)
 
 ```bash
-# Authenticate and interactively bootstrap in-browser voice projects
-bunx @inqlab/intelli login
-bunx @inqlab/intelli create
-bunx @inqlab/intelli api-key
+# Interactive: create a voice project step by step, or get a new project API key
+bunx @inqlab/intelli setup
+bunx @inqlab/intelli key
+
+# Non-interactive commands for agents
+bunx @inqlab/intelli guide
 ```
 
 ---

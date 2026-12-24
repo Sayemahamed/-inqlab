@@ -21,54 +21,40 @@
 
 It streamlines agent creation, model configuration, API key provisioning, and local environment setup directly from your terminal.
 
-### Key Capabilities
-
-* 🎙️ **Real-Time Speech-to-Speech Control**: Configure low-latency in-browser voice agents powered by Gemini models.
-* 🔐 **Loopback Browser Authentication**: One-click browser login storing session tokens securely in `~/.inqlab/intelli.json`.
-* 🛠️ **Interactive Project Bootstrapping**: Interactively select instructor and background models (`gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemini-2.5-flash`), primary languages, and custom keys.
-* 🔑 **Scoped API Key Generation**: Generate project-scoped credentials and automatically append them to local `.env` files.
-* 🔄 **Governance & Version Policy**: Automated 3-level version checking against the hosted Intelli platform with 24-hour cache.
-
----
-
 ## 🚀 Quick Start
 
-Run directly without global installation using **bunx** (or **npx**):
+Two interactive commands, for people:
 
 ```bash
-# 1. Authenticate via browser loopback
-bunx @inqlab/intelli login
+# Sign in (browser), answer a few questions, get your project's API key
+bunx @inqlab/intelli setup
 
-# 2. List your projects
-bunx @inqlab/intelli list
-
-# 3. Interactively create a new project
-bunx @inqlab/intelli create
-
-# 4. Generate a scoped API key and append to .env
-bunx @inqlab/intelli api-key
+# Pick an existing project and get a new API key
+bunx @inqlab/intelli key
 ```
 
 ---
 
-## 🛠️ CLI Command Reference
+## 🤖 Commands for Agents and Scripts
 
-| Command | Aliases | Description | Key Options / Arguments |
-| :--- | :--- | :--- | :--- |
-| `login` | `auth` | Authenticate via browser loopback port 9877 | `[token]`, `--endpoint` |
-| `list` | `ls` | List all projects owned by authenticated account | |
-| `create` | `init` | Interactively create project and generate API key | `--name`, `--language`, `--instructor`, `--background`, `--apiKey` |
-| `api-key` | `key` | Generate scoped API key for existing project | `[projectId]`, `--name` |
-| `guide` | | Display agent setup and Client SDK integration guide | |
-| `version` | | Show local CLI version and inspect platform version policy | |
+These never prompt. They print a short result; add `--json` for the full API response. Errors go to stderr with exit code 1.
 
-### Non-Interactive Project Creation Example
+| Command | Description |
+| :--- | :--- |
+| `login <apiKey>` | Sign in with an account API key (`--endpoint <url>` to change server) |
+| `me` | Show the signed-in user |
+| `languages` | List languages and their IDs |
+| `projects` | List projects |
+| `create --name <name>` | Create a project (uses 100 coins). Optional: `--language`, `--details`, `--sitemap <file.md>`, `--anon-limit` |
+| `update <projectId>` | Change only the flags given (`--name` and those of `create`); `""` clears a field |
+| `gemini-key <projectId> [key]` | Set the project's Gemini API key (default `$GEMINI_API_KEY`) |
+| `key <projectId>` | Create a project API key (`--name <label>`, `--env` to write `.env`) |
+| `guide` | Command reference and SDK instructions |
 
 ```bash
-bunx @inqlab/intelli create \
-  --name "Customer Support Agent" \
-  --instructor gemini-3.5-flash-lite \
-  --background gemini-3.5-flash-lite
+bunx @inqlab/intelli login "$INTELLI_ACCOUNT_KEY"
+bunx @inqlab/intelli create --name "Customer Support Agent" --sitemap ./sitemap.md
+bunx @inqlab/intelli key <projectId> --env
 ```
 
 ---
@@ -92,21 +78,11 @@ Once your project and API key are generated, embed the Intelli Voice Agent in an
 
 ---
 
-## ⚙️ Configuration & Environment
+## ⚙️ Configuration
 
-User configuration and session tokens are stored in `~/.inqlab/intelli.json`:
+The account API key is stored in `~/.inqlab/intelli.json`. Set `INTELLI_ENDPOINT` to use another server for one run.
 
-```json
-{
-  "endpoint": "https://intelli.inqlab.dev",
-  "token": "itl_live_..."
-}
-```
-
-Environment variable overrides:
-- `INTELLI_ENDPOINT`: Custom hosted backend endpoint.
-- `INTELLI_PROJECT_ID`: Default project ID.
-- `INTELLI_API_KEY`: Scoped project API key.
+`setup` and `key` can write the project's credentials to `.env` as `INTELLI_PROJECT_ID` and `INTELLI_API_KEY`. Keep that file out of git.
 
 ---
 

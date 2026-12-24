@@ -1,50 +1,133 @@
-import type { CliConfig } from "../types";
+/**
+ * HTTP client for the `/cli` API. The account API key goes in the query string
+ * for GET requests and in the JSON body for POST and PUT.
+ */
+import type {
+  CliLanguage,
+  CliProject,
+  CliUser,
+  CliVersionPayload,
+  CreateProjectPayload,
+  UpdateProjectPayload,
+} from "../types";
 import { loadConfig } from "./config";
 
-export class ApiClient {
-  private config: CliConfig;
-
-  constructor(config?: CliConfig) {
-    this.config = config || loadConfig();
-  }
-
-  async get<T>(path: string): Promise<T> {
-    return this.request<T>(path, { method: "GET" });
-  }
-
-  async post<T>(path: string, body?: unknown): Promise<T> {
-    return this.request<T>(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  }
-
-  private async request<T>(path: string, init: RequestInit): Promise<T> {
-    const url = new URL(path, this.config.endpoint).toString();
-    const headers: Record<string, string> = {
-      Accept: "application/json",
-      ...(init.headers as Record<string, string>),
-    };
-
-    if (this.config.token) {
-      headers.Authorization = `Bearer ${this.config.token}`;
-    }
-
-    const response = await fetch(url, { ...init, headers });
-
-    if (!response.ok) {
-      let errMessage = `HTTP ${response.status}: ${response.statusText}`;
-      try {
-        const errJson = (await response.json()) as {
-          message?: string;
-          statusMessage?: string;
-        };
-        errMessage = errJson.message || errJson.statusMessage || errMessage;
-      } catch {}
-      throw new Error(errMessage);
-    }
-
-    return (await response.json()) as T;
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
   }
 }
+
+interface RequestOptions {
+  method?: "GET" | "POST" | "PUT";
+  apiKey?: string;
+  body?: object;
+  timeoutMs?: number;
+}
+
+/** Validation errors arrive as a JSON list of issues; make them one line. */
+function readable(message: string): string {
+  try {
+    const issues = JSON.parse(message) as {
+      path: string[];
+      message: string;
+    }[];
+    return issues
+      .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+      .join("; ");
+  } catch {
+    return message;
+  }
+}
+
+async function request<T>(
+  path: string,
+  { method = "GET", apiKey, body, timeoutMs = 30_000 }: RequestOptions = {},
+): Promise<T> {
+  const url = new URL(path, loadConfig().endpoint);
+  if (method === "GET" && apiKey) url.searchParams.set("apiKey", apiKey);
+
+  const res = await fetch(url, {
+    method,
+    headers: {
+      accept: "application/json",
+      ...(method !== "GET" && { "content-type": "application/json" }),
+    },
+    body: method === "GET" ? undefined : JSON.stringify({ ...body, apiKey }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+
+  if (!res.ok) {
+    let message = `HTTP ${res.status} ${res.statusText}`;
+    try {
+      const error = (await res.json()) as {
+        message?: string;
+        statusMessage?: string;
+      };
+      message = readable(error.message || error.statusMessage || message);
+    } catch {}
+    throw new ApiError(res.status, message);
+  }
+
+  return (await res.json()) as T;
+}
+
+type Ok<T> = { success: true } & T;
+
+export const getCliVersion = () =>
+  request<CliVersionPayload>("/cli/version", { timeoutMs: 3_000 });
+
+export const getSdkInstruction = () =>
+  request<Ok<{ instruction: string }>>("/cli/sdk-instruction", {
+    timeoutMs: 5_000,
+  });
+
+export const getMe = (apiKey: string) =>
+  request<Ok<{ user: CliUser }>>("/cli/me", { apiKey });
+
+/** Public, but the key is sent when known: older servers require it. */
+export const listLanguages = (apiKey?: string) =>
+  request<Ok<{ languages: CliLanguage[] }>>("/cli/languages", { apiKey });
+
+export const listProjects = (apiKey: string) =>
+  request<Ok<{ projects: CliProject[] }>>("/cli/projects", { apiKey });
+
+export const createProject = (apiKey: string, body: CreateProjectPayload) =>
+  request<Ok<{ project: CliProject }>>("/cli/projects", {
+    method: "POST",
+    apiKey,
+    body,
+  });
+
+export const updateProject = (apiKey: string, body: UpdateProjectPayload) =>
+  request<Ok<{ project: CliProject }>>("/cli/projects", {
+    method: "PUT",
+    apiKey,
+    body,
+  });
+
+export const createProjectKey = (
+  apiKey: string,
+  projectId: string,
+  name?: string,
+) =>
+  request<Ok<{ key: string }>>("/cli/api-key", {
+    method: "POST",
+    apiKey,
+    body: { projectId, name },
+  });
+
+export const setGeminiKey = (
+  apiKey: string,
+  projectId: string,
+  geminiApiKey: string,
+) =>
+  request<Ok<{ project: CliProject }>>("/cli/gemini-api-key", {
+    method: "POST",
+    apiKey,
+    body: { projectId, geminiApiKey },
+  });

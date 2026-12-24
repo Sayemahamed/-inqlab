@@ -1,16 +1,9 @@
-export interface CliConfig {
-  endpoint: string;
-  token?: string;
-  versionCache?: {
-    lastChecked: number;
-    payload: CliVersionPayload;
-  };
-}
+/** Mirrors the request and response schemas of the `/cli` API. */
 
 export interface CliUser {
   id: string;
   email: string;
-  name?: string;
+  name: string;
 }
 
 export interface CliLanguage {
@@ -21,31 +14,39 @@ export interface CliLanguage {
 export interface CliProject {
   id: string;
   name: string;
-  languageId?: string | null;
-  projectDetails?: string | null;
-  instructorModel?: string | null;
-  backgroundModel?: string | null;
-  anonymousTokenLimit?: number;
+  languageId: string | null;
+  projectDetails: string | null;
+  siteMap: string | null;
+  anonymousTokenLimit: number;
   createdAt: string;
+  updatedAt: string;
 }
 
-export interface CreateProjectCliPayload {
+export interface CreateProjectPayload {
   name: string;
   languageId?: string | null;
   projectDetails?: string | null;
-  instructorModel?: string | null;
-  backgroundModel?: string | null;
-  initialMessage?: string | null;
-  siteMap?: Record<string, string> | null;
-  geminiApiKey?: string | null;
+  siteMap?: string | null;
   anonymousTokenLimit?: number;
 }
+
+export type UpdateProjectPayload = Partial<CreateProjectPayload> & {
+  id: string;
+};
 
 export interface CliVersionPayload {
   latest: string;
   deprecated: string;
   minSupported: string;
-  message?: string | null;
+  message: string | null;
 }
 
-export interface CliVersionResponse extends CliVersionPayload {}
+export interface CliConfig {
+  endpoint: string;
+  /** Account API key. */
+  apiKey?: string;
+  versionCache?: {
+    lastChecked: number;
+    payload: CliVersionPayload;
+  };
+}

@@ -2,153 +2,111 @@ import http from "node:http";
 import { defineCommand } from "citty";
 import { consola } from "consola";
 
-import { CALLBACK_PORT, DEFAULT_ENDPOINT } from "../constants";
-import type { CliUser } from "../types";
-import { ApiClient } from "../utils/api";
+import { CALLBACK_PORT, NPX_COMMAND } from "../constants";
+import { jsonArg, runAgent } from "../utils/agent";
+import { getMe } from "../utils/api";
 import { openBrowser } from "../utils/browser";
 import { loadConfig, saveConfig } from "../utils/config";
 
-export async function runLoginFlow(tokenArg?: string, endpointArg?: string): Promise<void> {
-  const currentConfig = loadConfig();
-  const endpoint = endpointArg || currentConfig.endpoint || DEFAULT_ENDPOINT;
-  saveConfig({ endpoint });
+const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 
-  if (tokenArg) {
-    saveConfig({ token: tokenArg });
-    try {
-      const api = new ApiClient({ endpoint, token: tokenArg });
-      const res = await api.get<{ success: boolean; user: CliUser }>("/cli/auth");
-      consola.success(
-        `Logged in successfully as ${res.user.email} (${res.user.id})`,
-      );
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      consola.error(`Login verification failed: ${message}`);
-    }
-    return;
-  }
+const LOGIN_DONE_PAGE = `<!doctype html><meta charset="utf-8"><title>Intelli CLI</title>
+<body style="font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0">
+<p>Signed in. You can close this tab and return to your terminal.</p></body>`;
 
-  return new Promise<void>((resolve, reject) => {
+/** Waits for `/cli-auth` to redirect back with an API key. */
+function receiveKey(): Promise<string> {
+  return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
-      const parsedUrl = new URL(
-        req.url || "/",
-        `http://localhost:${CALLBACK_PORT}`,
-      );
-
-      if (parsedUrl.pathname === "/callback") {
-        const token =
-          parsedUrl.searchParams.get("token") ||
-          parsedUrl.searchParams.get("key");
-
-        if (token) {
-          saveConfig({ token });
-
-          res.writeHead(200, {
-            "Content-Type": "text/html; charset=utf-8",
-          });
-          res.end(`
-            <!DOCTYPE html>
-            <html lang="en">
-              <head>
-                <meta charset="utf-8" />
-                <title>Intelli CLI — Authenticated</title>
-                <style>
-                  body {
-                    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-                    background-color: #0b0f19;
-                    color: #f1f5f9;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    height: 100vh;
-                    margin: 0;
-                  }
-                  .card {
-                    background-color: #161e2e;
-                    border: 1px solid #27354a;
-                    border-radius: 16px;
-                    padding: 40px;
-                    max-width: 420px;
-                    text-align: center;
-                    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-                  }
-                  .icon {
-                    width: 56px;
-                    height: 56px;
-                    border-radius: 50%;
-                    background: rgba(34, 197, 94, 0.15);
-                    color: #22c55e;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    margin: 0 auto 20px;
-                    font-size: 28px;
-                  }
-                  h1 { font-size: 20px; margin: 0 0 8px; font-weight: 700; }
-                  p { font-size: 14px; color: #94a3b8; line-height: 1.5; margin: 0; }
-                </style>
-              </head>
-              <body>
-                <div class="card">
-                  <div class="icon">✓</div>
-                  <h1>CLI Authenticated!</h1>
-                  <p>Your authentication token has been stored in <code>~/.inqlab/intelli.json</code>.<br><br>You can close this tab and return to your terminal.</p>
-                </div>
-              </body>
-            </html>
-          `);
-
-          consola.success("Successfully authenticated with Intelli!");
-          consola.info("Token saved to ~/.inqlab/intelli.json");
-          server.close(() => resolve());
-          return;
-        }
-
-        res.writeHead(400, { "Content-Type": "text/plain" });
-        res.end("Missing 'token' or 'key' parameter in callback.");
+      const url = new URL(req.url || "/", `http://localhost:${CALLBACK_PORT}`);
+      const key =
+        url.pathname === "/callback" &&
+        (url.searchParams.get("key") || url.searchParams.get("token"));
+      if (!key) {
+        res.writeHead(404).end();
         return;
       }
 
-      res.writeHead(404, { "Content-Type": "text/plain" });
-      res.end("Not Found");
+      res
+        .writeHead(200, { "content-type": "text/html", connection: "close" })
+        .end(LOGIN_DONE_PAGE);
+      clearTimeout(timer);
+      server.close();
+      resolve(key);
     });
 
-    server.on("error", (err: unknown) => {
+    const timer = setTimeout(() => {
       server.close();
+      reject(new Error("Sign-in timed out."));
+    }, LOGIN_TIMEOUT_MS);
+
+    server.on("error", (err) => {
+      clearTimeout(timer);
       reject(err);
     });
-
-    server.listen(CALLBACK_PORT, () => {
-      const callbackUrl = `http://localhost:${CALLBACK_PORT}/callback`;
-      const base = endpoint.replace(/\/$/, "");
-      const authUrl = `${base}/cli-auth?callback=${encodeURIComponent(callbackUrl)}`;
-
-      consola.start(`Starting temporary authentication server on port ${CALLBACK_PORT}...`);
-      consola.info("Opening browser for Intelli authorization...");
-      consola.info(`Auth URL: ${authUrl}\n`);
-      openBrowser(authUrl);
+    server.listen(CALLBACK_PORT, "localhost", () => {
+      const callback = `http://localhost:${CALLBACK_PORT}/callback`;
+      const authUrl = new URL("/cli-auth", loadConfig().endpoint);
+      authUrl.searchParams.set("callback", callback);
+      consola.info(`Sign-in URL: ${authUrl}`);
+      openBrowser(authUrl.toString());
     });
   });
+}
+
+export async function runBrowserLogin(): Promise<string> {
+  const apiKey = await receiveKey();
+  const { user } = await getMe(apiKey);
+  saveConfig({ apiKey });
+  consola.success(`Signed in as ${user.email}`);
+  return apiKey;
 }
 
 export const loginCommand = defineCommand({
   meta: {
     name: "login",
-    description: "Authenticate via browser and store API token",
+    description: "Sign in with an API key, or through the browser",
   },
   args: {
-    token: {
+    apiKey: {
       type: "positional",
-      description: "Direct session token or API key",
+      description: "Account API key (omit to use the browser)",
       required: false,
     },
     endpoint: {
       type: "string",
-      description: "Custom Intelli server endpoint",
-      required: false,
+      valueHint: "url",
+      description: "Use a different Intelli server from now on",
     },
+    ...jsonArg,
   },
   async run({ args }) {
-    await runLoginFlow(args.token, args.endpoint);
+    if (args.endpoint) saveConfig({ endpoint: args.endpoint });
+    const { apiKey } = args;
+
+    if (apiKey) {
+      await runAgent(
+        args.json,
+        async () => {
+          const res = await getMe(apiKey);
+          saveConfig({ apiKey });
+          return res;
+        },
+        ({ user }) => `Signed in as ${user.email}`,
+      );
+      return;
+    }
+
+    if (!process.stdout.isTTY) {
+      consola.error(`Browser sign-in needs a terminal. Run: ${NPX_COMMAND} login <apiKey>`);
+      process.exit(1);
+    }
+
+    try {
+      await runBrowserLogin();
+    } catch (err: unknown) {
+      consola.error(err instanceof Error ? err.message : String(err));
+      process.exit(1);
+    }
   },
 });
